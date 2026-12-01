@@ -5,11 +5,9 @@ import { isManager } from '../state.js';
 import { fetchAll } from '../lib/export.js';
 import { openExport } from '../components/exportDialog.js';
 import { icon } from '../lib/icons.js';
+import { ACTIONS, logDetail } from '../lib/logFormat.js';
 
 const PAGE = 50;
-const ACTIONS = ['AUSLEIHE', 'RÜCKGABE', 'DEFEKT', 'STATUS', 'ENTNAHME', 'ANGELEGT', 'GEÄNDERT', 'GELÖSCHT', 'VERLÄNGERUNG', 'ANTRAG', 'PRÜFUNG', 'INVENTUR', 'PASSWORT'];
-const FIELD = { name: 'Bezeichnung', room_id: 'Raum', category: 'Kategorie', item_type: 'Typ', shelf: 'Regal', compartment: 'Fach', accessories: 'Zubehör', stock_quantity: 'Bestand', min_stock: 'Mindestbestand', required_permission: 'Berechtigung', inspection_interval_months: 'Prüfintervall (Monate)', photos: 'Fotos' };
-const val = (v) => (v == null || v === '' ? '–' : Array.isArray(v) ? v.join(', ') || '–' : String(v));
 const F = { from: '', to: '', action: '', who: '', q: '', page: 0 };
 
 export async function render(el) {
@@ -36,14 +34,7 @@ export async function render(el) {
     if (t) q = q.or(`item_name.ilike.%${t}%,item_id.ilike.%${t}%`);
     return q;
   };
-  const detail = (d = {}) => [
-    d.project && `Projekt: ${d.project}`, d.note && `Notiz: ${d.note}`, d.damage && `Schaden: ${d.damage}`,
-    d.status && `Status: ${d.status}`, d.qty != null && `Menge: ${d.qty}${d.remaining != null ? ` (Rest ${d.remaining})` : ''}`, d.reason && `Grund: ${d.reason}`,
-    d.returned_by && `abgegeben durch ${name[d.returned_by] || '?'}`, d.new_end && `neues Ende ${fmtDateTime(d.new_end)}`, d.room && `Raum: ${d.room}`,
-    d.result && `Ergebnis: ${d.result}`, d.next && `nächste Prüfung ${fmtDateTime(d.next).slice(0, 10)}`,
-    d.expected != null && `Soll ${d.expected} · Ist ${d.found} · fehlt ${d.missing} · fremd ${d.unexpected}${d.marked ? ' · Fehlende gesperrt' : ''}`,
-    d.changes && Object.entries(d.changes).map(([k, c]) => `${FIELD[k] || k}: ${val(c.alt)} → ${val(c.neu)}`).join('; '),
-  ].filter(Boolean).join(' · ');
+  const detail = (d = {}) => logDetail(d, (id) => name[id] || '?', fmtDateTime);
 
   async function load() {
     try {

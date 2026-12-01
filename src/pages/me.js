@@ -1,5 +1,4 @@
 import { displayName } from '../lib/format.js';
-import QRCode from 'qrcode';
 import { supabase, unwrap, safeData } from '../lib/supabase.js';
 import { esc, fmtDateTime, toast, busy, openModal } from '../lib/ui.js';
 import { state } from '../state.js';
@@ -7,6 +6,7 @@ import * as calendar from './calendar.js';
 import { openExtend } from '../components/extendModal.js';
 import { uploadDamagePhoto, removeDamagePhotos } from '../lib/photos.js';
 import { collapsible, bindCollapsibles, setCount } from '../components/collapse.js';
+import { returnNote } from '../lib/rules.js';
 import { emptyState } from '../components/emptyState.js';
 
 const MAX_DAMAGE = 5;
@@ -28,6 +28,7 @@ export async function render(el) {
     </div>`;
   bindCollapsibles(el);
   el.querySelector('#qrBtn').onclick = async () => {
+    const QRCode = (await import('qrcode')).default;
     const url = await QRCode.toDataURL(`USER:${p.id}`, { width: 360, margin: 1 });
     openModal(`<div class="text-center"><h3 class="mb-1 text-lg font-bold">${esc(p.full_name)}</h3><p class="mb-3 text-xs text-slate-500">Am Lagerterminal vorzeigen</p><img src="${url}" alt="Benutzer-QR" class="mx-auto h-64 w-64 rounded-xl border"><button data-close class="btn-ghost mt-4 w-full">Schließen</button></div>`);
   };
@@ -37,7 +38,7 @@ export async function render(el) {
 
 async function load(el) {
   try {
-    const rentals = unwrap(await supabase.from('rentals').select('id, item_id, start_at, end_at, project, items(name, accessories, room_id)')
+    const rentals = unwrap(await supabase.from('rentals').select('id, item_id, start_at, end_at, project, items(name, item_type, accessories, room_id)')
       .eq('borrower_id', state.user.id).eq('status', 'active').order('end_at'));
     const pending = await safeData(supabase.from('extension_requests').select('id, rental_id, new_end_at').eq('requested_by', state.user.id).eq('status', 'pending'));
     const pend = Object.fromEntries(pending.map((p) => [p.rental_id, p]));
@@ -79,7 +80,7 @@ export function returnModal(rental, reload) {
     <h3 class="mb-1 text-lg font-bold">Rückgabe: ${esc(rental.items?.name)}</h3>
     <p class="mb-3 text-xs text-slate-500">Bitte Vollständigkeit prüfen.</p>
     <form id="f" class="space-y-3">
-      ${acc.length ? `<div class="rounded-xl bg-slate-50 p-3 text-sm">${acc.map((a) => `<label class="flex items-center gap-2"><input type="checkbox" checked> ${esc(a)}</label>`).join('')}</div>` : ''}
+      ${acc.length ? `<fieldset class="rounded-xl bg-slate-50 p-3 text-sm"><legend class="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">${rental.items?.item_type === 'kit' ? 'Inhalt des Kits' : 'Zubehör'} – bitte abhaken</legend>${acc.map((a, i) => `<label class="flex items-center gap-2 py-0.5"><input type="checkbox" data-acc="${i}" checked> ${esc(a)}</label>`).join('')}<p id="missing" class="mt-1 hidden text-xs font-semibold text-red-700"></p></fieldset>` : ''}
       <div><label class="label">Bemerkung</label><textarea name="note" class="input h-16"></textarea></div>
       <label class="flex items-center gap-2 text-sm font-semibold text-red-600"><input type="checkbox" id="dmg"> Defekt / Schaden melden</label>
       <div id="dmgBox" class="hidden space-y-2">
@@ -93,6 +94,12 @@ export function returnModal(rental, reload) {
     el.querySelector('#thumbs').innerHTML = photos.map((p, i) => `<div class="relative"><img src="${esc(p.url)}" alt="" class="h-16 w-16 rounded-xl object-cover"><button type="button" data-rm="${i}" class="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-xs text-white">✕</button></div>`).join('');
     el.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { URL.revokeObjectURL(photos[b.dataset.rm].url); photos.splice(Number(b.dataset.rm), 1); drawThumbs(); }));
   };
+  const missingHint = () => {
+    const { missing } = returnNote('', acc, [...el.querySelectorAll('[data-acc]')].map((c) => c.checked));
+    const m = el.querySelector('#missing'); if (!m) return;
+    m.classList.toggle('hidden', !missing.length); m.textContent = missing.length ? `Fehlt: ${missing.join(', ')} – wird im Protokoll vermerkt.` : '';
+  };
+  el.querySelectorAll('[data-acc]').forEach((c) => (c.onchange = missingHint));
   el.querySelector('#dmg').onchange = (e) => { el.querySelector('#dmgBox').classList.toggle('hidden', !e.target.checked); el.querySelector('#dmgText').required = e.target.checked; };
   el.querySelector('#dmgFiles').onchange = (e) => {
     const files = [...e.target.files]; e.target.value = '';
@@ -114,7 +121,7 @@ export function returnModal(rental, reload) {
         }
         btn.textContent = 'Rückgabe wird gebucht…';
         unwrap(await supabase.rpc('return_rentals', {
-          p_rental_ids: [rental.id], p_note: f.get('note'), p_damage: damaged ? f.get('damage') : null, p_damage_photos: urls,
+          p_rental_ids: [rental.id], p_note: returnNote(f.get('note'), acc, [...el.querySelectorAll('[data-acc]')].map((c) => c.checked)).note, p_damage: damaged ? f.get('damage') : null, p_damage_photos: urls,
         }));
       } catch (err) {
         await removeDamagePhotos(urls); // keine verwaisten Fotos zurücklassen

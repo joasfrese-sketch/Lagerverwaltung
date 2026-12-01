@@ -3,13 +3,22 @@ import { esc, openModal } from '../lib/ui.js';
 import { icon } from '../lib/icons.js';
 import { displayName } from '../lib/format.js';
 import { isManager } from '../state.js';
-import { openRoom } from '../pages/catalog.js';
+import { rankItems } from '../lib/search.js';
+import { openRoom } from '../lib/roomNav.js';
 
 const PAGES = [['uebersicht', 'Übersicht', 'home'], ['katalog', 'Katalog', 'package'], ['kalender', 'Kalender', 'calendar'], ['chat', 'Chat & Mitteilungen', 'chat'],
-  ['ich', 'Mein Bereich', 'user'], ['hilfe', 'Hilfe', 'help'], ['einstellungen', 'Einstellungen', 'settings'], ['terminal', 'Lagerwart-Terminal', 'shield', true], ['protokoll', 'Protokoll', 'file', true]];
+  ['ich', 'Mein Bereich', 'user'], ['statistik', 'Auswertung', 'chart', true], ['hilfe', 'Hilfe', 'help'], ['einstellungen', 'Einstellungen', 'settings'], ['terminal', 'Lagerwart-Terminal', 'shield', true], ['protokoll', 'Protokoll', 'file', true]];
 const go = (hash) => { location.hash = hash; window.dispatchEvent(new Event('hashchange')); };
 const state = (i) => (i.rented_now ? 'ausgeliehen' : i.status === 'maintenance' ? 'defekt' : i.status === 'inventory' ? 'in Inventur' : 'verfügbar');
 let open = false;
+// Artikelliste kurz zwischenspeichern: die Suche arbeitet im Gerät (Tippfehler-tolerant) und muss nicht bei jedem Buchstaben fragen
+let cache = { at: 0, rows: [] };
+async function allItems() {
+  if (Date.now() - cache.at < 30000 && cache.rows.length) return cache.rows;
+  const rows = await safeData(supabase.from('catalog_items').select('id, name, room_id, category, shelf, compartment, accessories, status, rented_now').order('name').limit(5000));
+  if (rows.length) cache = { at: Date.now(), rows };
+  return rows;
+}
 
 // Befehlspalette (Strg+K): Artikel aller Räume, Seiten und (für Verantwortliche) Personen
 export function openGlobalSearch() {
@@ -44,7 +53,7 @@ export function openGlobalSearch() {
       .map(([k, label, ic]) => ({ kind: 'Seite', icon: icon(ic, 'h-5 w-5'), label, run: () => go(`#/${k}`) }));
     let items = []; let people = [];
     if (t.length >= 1) {
-      items = await safeData(supabase.from('catalog_items').select('id, name, room_id, category, status, rented_now').or(`name.ilike.%${t}%,category.ilike.%${t}%,id.ilike.%${t}%`).order('name').limit(8));
+      items = rankItems(await allItems(), t).slice(0, 8);
       if (isManager()) people = await safeData(supabase.from('public_profiles').select('id, full_name, username').or(`full_name.ilike.%${t}%,username.ilike.%${t}%`).limit(5));
     }
     if (my !== seq) return; // veraltete Antwort verwerfen

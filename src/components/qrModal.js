@@ -1,7 +1,7 @@
-import QRCode from 'qrcode';
 import { esc, toast, openModal } from '../lib/ui.js';
 
 export async function qrModal(item) {
+  const QRCode = (await import('qrcode')).default;
   const url = await QRCode.toDataURL(`ITEM:${item.id}`, { width: 320, margin: 1 });
   const { el } = openModal(`
     <div class="text-center"><h3 class="mb-1 text-lg font-bold">${esc(item.name)}</h3><div class="mb-2 font-mono text-xs text-slate-500">${esc(item.id)}</div>

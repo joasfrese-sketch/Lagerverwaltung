@@ -1,5 +1,5 @@
 import { supabase, unwrap } from '../lib/supabase.js';
-import { esc, toast, openModal, busy } from '../lib/ui.js';
+import { esc, toast, openModal, busy, runUndoable } from '../lib/ui.js';
 import { state, canManageRoom } from '../state.js';
 import { openPhotoManager } from './photoManager.js';
 import { removePhotos } from '../lib/photos.js';
@@ -89,7 +89,7 @@ export function openBulkEdit(items, done) {
   };
 }
 
-// ---------- Löschen (mit Sicherheitsabfrage) ----------
+// ---------- Löschen (mit Rückgängig-Frist statt Rückfrage) ----------
 export async function deleteItems(items, done) {
   if (!items.length) return;
   let active = [];
@@ -103,18 +103,21 @@ export async function deleteItems(items, done) {
       <ul class="mb-3 space-y-1 text-sm">${blocked.slice(0, 10).map((i) => `<li class="rounded-xl bg-red-50 p-2">${esc(i.name)} <span class="font-mono text-xs">${esc(i.id)}</span></li>`).join('')}</ul><button data-close class="btn-primary w-full">OK</button>`);
   }
   const { el, close } = openModal(`
-    <h3 class="mb-2 text-lg font-bold text-red-600">${deletable.length} Artikel endgültig löschen?</h3>
+    <h3 class="mb-2 text-lg font-bold text-red-600">${deletable.length} Artikel löschen?</h3>
     ${blocked.length ? `<p class="mb-2 rounded-xl bg-amber-50 p-2 text-xs text-amber-800">${blocked.length} ausgeliehene Artikel werden übersprungen.</p>` : ''}
-    <ul class="mb-3 max-h-40 space-y-1 overflow-y-auto text-sm">${deletable.slice(0, 12).map((i) => `<li class="rounded-lg bg-slate-50 p-1.5">${esc(i.name)} <span class="font-mono text-xs text-slate-400">${esc(i.id)}</span></li>`).join('')}${deletable.length > 12 ? `<li class="text-xs text-slate-400">… und ${deletable.length - 12} weitere</li>` : ''}</ul>
-    <p class="mb-3 text-xs text-slate-500">Auch die Ausleih-Historie dieser Artikel wird gelöscht. Protokolleinträge bleiben erhalten. Das kann nicht rückgängig gemacht werden.</p>
-    <label class="mb-3 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" id="ok"> Ja, endgültig löschen</label>
-    <div class="flex justify-end gap-2"><button data-close class="btn-ghost">Abbrechen</button><button id="del" class="btn-danger" disabled>🗑 Löschen</button></div>`);
-  el.querySelector('#ok').onchange = (e) => (el.querySelector('#del').disabled = !e.target.checked);
-  el.querySelector('#del').onclick = (e) => busy(e.target, async () => {
-    let n = 0;
-    try { for (const part of chunk(deletable.map((i) => i.id))) { unwrap(await supabase.from('items').delete().in('id', part)); n += part.length; } }
-    catch (err) { throw new Error(`Nach ${n} gelöschten Artikeln abgebrochen: ${err.message}`); }
-    await removePhotos(deletable.flatMap((i) => i.photos || []));
-    close(); toast(`${n} Artikel gelöscht`, 'success'); done();
-  });
+    <ul class="mb-3 max-h-40 space-y-1 overflow-y-auto text-sm">${deletable.slice(0, 12).map((i) => `<li class="rounded-lg bg-slate-50 p-1.5">${esc(i.name)} <span class="font-mono text-xs text-slate-400">${esc(i.id)}</span></li>`).join('')}${deletable.length > 12 ? `<li class="text-xs text-slate-500">… und ${deletable.length - 12} weitere</li>` : ''}</ul>
+    <p class="mb-3 text-xs text-slate-500">Auch die Ausleih-Historie dieser Artikel wird gelöscht, Protokolleinträge bleiben. Du kannst es gleich noch rückgängig machen.</p>
+    <div class="flex justify-end gap-2"><button data-close class="btn-ghost">Abbrechen</button><button id="del" class="btn-danger">🗑 Löschen</button></div>`);
+  el.querySelector('#del').onclick = () => {
+    close();
+    // Karten sofort ausblenden; gelöscht wird erst nach der Rückgängig-Frist
+    const hide = (on) => deletable.forEach((i) => document.querySelectorAll(`[data-card="${CSS.escape(i.id)}"]`).forEach((c) => c.classList.toggle('hidden', on)));
+    hide(true);
+    runUndoable(`${deletable.length} Artikel werden gelöscht …`, async () => {
+      let n = 0;
+      try { for (const part of chunk(deletable.map((i) => i.id))) { unwrap(await supabase.from('items').delete().in('id', part)); n += part.length; } }
+      catch (err) { throw new Error(`Nach ${n} gelöschten Artikeln abgebrochen: ${err.message}`); }
+      await removePhotos(deletable.flatMap((i) => i.photos || []));
+    }, { onSettled: (status) => { if (status === 'done') toast(`${deletable.length} Artikel gelöscht`, 'success'); else hide(false); done(); } });
+  };
 }

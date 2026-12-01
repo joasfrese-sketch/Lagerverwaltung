@@ -1,14 +1,14 @@
 // @ts-check
 // Datenzugriff des Katalogs (Abfragen und Aktionen gegen die Datenbank) – ohne Oberfläche.
 import { supabase, unwrap, safeData } from './supabase.js';
+import { rankItems } from './search.js';
 
-/** Filter der Katalogliste auf eine Abfrage anwenden (gleiche Regeln für Liste, „Alle auswählen“ und Export)
+/** Filter der Katalogliste auf eine Abfrage anwenden (gleiche Regeln für Liste, „Alle auswählen“ und Export).
+ * Das Suchwort wird NICHT hier angewandt, sondern danach mit rankItems (Tippfehler-tolerant, siehe search.js).
  * @param {any} q Supabase-Abfrage auf catalog_items
  * @param {{ room: string, search: string, status: string, category: string, type: string }} f */
 export function applyCatalogFilter(q, f) {
   if (f.room !== 'ALL') q = q.eq('room_id', f.room);
-  const term = f.search.trim().replace(/[%,()]/g, ' ');
-  if (term) q = q.or(`name.ilike.%${term}%,category.ilike.%${term}%,id.ilike.%${term}%`);
   if (f.status === 'avail') q = q.eq('status', 'active').or('and(item_type.neq.consumable,rented_now.eq.false),and(item_type.eq.consumable,stock_quantity.gt.0)');
   else if (f.status === 'rented') q = q.eq('rented_now', true);
   else if (f.status === 'maintenance') q = q.eq('status', 'maintenance');
@@ -44,9 +44,13 @@ export async function categories(room) {
 /** Artikel der Liste samt Gesamtzahl */
 /** @param {Parameters<typeof applyCatalogFilter>[1]} filter @param {[string, boolean]} sort @param {number} [limit] */
 export async function listItems(filter, [col, asc], limit = 200) {
-  const { data, count, error } = await applyCatalogFilter(catalogQuery('*', { count: 'exact' }), filter).order(col, { ascending: asc }).order('name').limit(limit);
+  const searching = filter.search.trim().length > 0;
+  // Mit Suchwort: alle passenden Zeilen laden und nach Relevanz ordnen (Tippfehler-tolerant), sonst Datenbank-Sortierung
+  const { data, count, error } = await applyCatalogFilter(catalogQuery('*', { count: 'exact' }), filter).order(col, { ascending: asc }).order('name').limit(searching ? 5000 : limit);
   if (error) throw new Error(error.message);
-  return { data, count };
+  if (!searching) return { data, count };
+  const ranked = rankItems(data, filter.search);
+  return { data: ranked.slice(0, limit), count: ranked.length };
 }
 
 /** IDs aller Artikel, auf denen ich in der Warteliste stehe */
@@ -59,7 +63,8 @@ export async function waitlistIds() {
 /** Auswahl „Alle“: IDs + Felder für die Berechtigungsprüfung */
 /** @param {Parameters<typeof applyCatalogFilter>[1]} filter */
 export async function selectableRows(filter) {
-  return unwrap(await applyCatalogFilter(catalogQuery('id, room_id, item_type, status'), filter).order('id').range(0, 4999));
+  const rows = unwrap(await applyCatalogFilter(catalogQuery('id, name, category, room_id, shelf, compartment, accessories, item_type, status'), filter).order('id').range(0, 4999));
+  return rankItems(rows, filter.search);
 }
 
 /** @param {string[]} ids @returns {Promise<import('./types.js').CatalogItem[]>} */

@@ -89,3 +89,15 @@ describe('Rückgabe-Erinnerung', () => {
     expect(reminderStage(at(-3 * DAY), now)).toBe('escalate');
   });
 });
+
+import { returnNote } from '../src/lib/rules.js';
+describe('Rückgabe-Notiz mit Inhaltsprüfung', () => {
+  it('nichts fehlt: nur die eigene Notiz', () => {
+    expect(returnNote(' alles gut ', ['Akku', 'Tasche'], [true, true])).toEqual({ note: 'alles gut', missing: [] });
+    expect(returnNote('', [], [])).toEqual({ note: '', missing: [] });
+  });
+  it('fehlende Teile werden benannt und angehängt', () => {
+    expect(returnNote('Kratzer', ['Akku', 'Ladekabel', 'Tasche'], [true, false, false])).toEqual({ note: 'Kratzer · Unvollständig – fehlt: Ladekabel, Tasche', missing: ['Ladekabel', 'Tasche'] });
+    expect(returnNote('', ['Akku'], [false]).note).toBe('Unvollständig – fehlt: Akku');
+  });
+});

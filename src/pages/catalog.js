@@ -13,8 +13,10 @@ import { qrModal } from '../components/qrModal.js';
 import { rentModal, bulkRentModal, consumeModal } from '../components/rentModals.js';
 import { isBorrowable, BULK_RENT_LIMIT } from '../lib/rules.js';
 import * as data from '../lib/catalogData.js';
+import { nav } from '../lib/roomNav.js';
+import { rankItems } from '../lib/search.js';
 import { openSheet } from '../components/sheet.js';
-import { esc, toast, openModal, busy, fmtDateTime } from '../lib/ui.js';
+import { esc, toast, toastUndo, openModal, busy, fmtDateTime } from '../lib/ui.js';
 import { state, canManageRoom, isManager } from '../state.js';
 
 let currentRoom = null;
@@ -25,9 +27,12 @@ const SORTS = { name: ['name', true], name_desc: ['name', false], new: ['created
 let lastCats = [];
 let lastCount = '';
 const resetFilters = () => Object.assign(F, { status: 'ALL', category: '', type: '', sort: 'name' });
-export const openRoom = (id, term = '') => { currentRoom = id; search = term; resetFilters(); selectMode = false; sel.clear(); };
+const openRoom = (id, term = '') => { currentRoom = id; search = term; resetFilters(); selectMode = false; sel.clear(); };
+// Wunsch von außen (Scanner, Suche) übernehmen
+const takeNav = () => { if (nav.fresh) { nav.fresh = false; openRoom(nav.room, nav.search); } };
 
 export async function render(el) {
+  takeNav();
   try { await (currentRoom ? renderRoom(el) : renderRooms(el)); }
   catch (e) { el.innerHTML = `<div class="card text-red-600">${esc(e.message)}</div>`; }
 }
@@ -73,7 +78,7 @@ async function renderRoom(el) {
   el.querySelector('#back').onclick = () => { currentRoom = null; resetSelection(); resetFilters(); render(el); };
   el.querySelector('#newItem')?.addEventListener('click', () => openNewItem({ defaultRoom: currentRoom, done: () => renderRoom(el) }));
   const doExport = () => openExport({ title: 'Artikel exportieren', filename: room ? `artikel-${room.id}` : 'artikel-alle', load: async () => {
-    const rows = await fetchAll(() => data.applyCatalogFilter(data.catalogQuery('*'), criteria()).order('id'));
+    const rows = rankItems(await fetchAll(() => data.applyCatalogFilter(data.catalogQuery('*'), criteria()).order('id')), search);
     return { columns: [['id', 'ID'], ['name', 'Bezeichnung'], ['room_id', 'Raum'], ['category', 'Kategorie'], ['item_type', 'Typ'], ['status', 'Status'], ['stock_quantity', 'Bestand'], ['min_stock', 'Mindestbestand'], ['shelf', 'Regal'], ['compartment', 'Fach'], ['acc', 'Zubehör'], ['required_permission', 'Berechtigung'], ['inspection_interval_months', 'Prüfintervall (Monate)'], ['last_insp', 'Letzte Prüfung'], ['next_insp', 'Nächste Prüfung']].map(([key, label]) => ({ key, label })),
       rows: rows.map((i) => ({ ...i, acc: (i.accessories || []).join(', '), last_insp: i.last_inspection_at ? fmtDateTime(i.last_inspection_at) : '', next_insp: i.next_inspection_at ? fmtDateTime(i.next_inspection_at) : '' })) };
   } });
@@ -228,8 +233,14 @@ function drawBulk(el) {
   };
   const setStatus = (status) => busy(null, async () => {
     const items = await managed(); if (!items.length) return;
+    const before = items.map((i) => [i.id, i.status]);
     const n = await data.bulkSetStatus(items.map((i) => i.id), status);
-    toast(`${n} Artikel aktualisiert`, 'success'); reload();
+    reload();
+    toastUndo(`${n} Artikel aktualisiert`, { onUndo: () => busy(null, async () => {
+      // jeden Artikel auf seinen früheren Status zurücksetzen (gruppiert nach Status)
+      for (const st of new Set(before.map(([, s]) => s))) await data.bulkSetStatus(before.filter(([, s]) => s === st).map(([id]) => id), st);
+      toast('Rückgängig gemacht', 'success'); reload();
+    }) });
   });
   bar.querySelector('#bAll').onclick = (e) => busy(e.target, async () => {
     const rows = await data.selectableRows(criteria());
@@ -265,6 +276,7 @@ async function handleAction(btn, items, reload) {
     const go = (act, extra = {}) => () => handleAction({ dataset: { act, id: item.id, ...extra } }, items, reload);
     return openSheet(item.name, [
       { label: '🏷️ QR-Code / Etikett', run: go('qr') },
+      ...(isManager() ? [{ label: '🕘 Verlauf', run: go('history') }] : []),
       ...(manage && item.status === 'active' ? [{ label: '🛠 Als defekt markieren', run: go('status', { status: 'maintenance' }) }] : []),
       ...(manage && item.status !== 'active' ? [{ label: '✅ Freigeben', run: go('status', { status: 'active' }) }] : []),
       ...(manage && item.inspection_interval_months ? [{ label: '🔧 Prüfung eintragen', run: go('inspect') }] : []),
@@ -278,6 +290,7 @@ async function handleAction(btn, items, reload) {
       toast(on ? 'Benachrichtigung abbestellt' : 'Du wirst benachrichtigt, sobald der Artikel frei ist', 'success'); reload();
     });
   }
+  if (btn.dataset.act === 'history') return (await import('../components/itemHistory.js')).openItemHistory(item);
   if (btn.dataset.act === 'inspect') return openInspection(item, reload);
   if (btn.dataset.act === 'edit') return openEditItem(item, reload);
   if (btn.dataset.act === 'photos') return openPhotoManager(item, reload);
@@ -285,8 +298,10 @@ async function handleAction(btn, items, reload) {
   if (btn.dataset.act === 'delete') return deleteItems([item], reload);
   if (btn.dataset.act === 'status') {
     await busy(btn, async () => {
+      const prev = item.status;
       await data.setItemStatus(item.id, btn.dataset.status);
-      toast('Status aktualisiert', 'success'); reload();
+      reload();
+      toastUndo(`${item.name}: Status geändert`, { onUndo: () => busy(null, async () => { await data.setItemStatus(item.id, prev); toast('Rückgängig gemacht', 'success'); reload(); }) });
     });
   }
 }

@@ -35,6 +35,9 @@ Fotos liegen separat im Supabase-Speicher (Buckets `item-photos`, `damage-photos
 
 **Was tun, wenn das ganze Projekt verloren ist?** Neues Supabase-Projekt anlegen, Migrationen `supabase/migrations/001…009` der Reihe nach einspielen, Edge Functions deployen (siehe README), Vercel-Variablen anpassen. Daten aus einer heruntergeladenen Sicherung können Entwickler per SQL zurückspielen.
 
+## 3b. Auswertung und Artikel-Verlauf
+Raum-Manager und Admins finden unter „Auswertung“ Kennzahlen (Ausleihen, Ø Leihdauer, Auslastung, Schäden), die meistgenutzten und die lange nicht genutzten Artikel sowie Artikel mit oft gemeldeten Schäden. Am einzelnen Artikel zeigt ⋯ → „Verlauf“ alle Ereignisse (angelegt, geändert, ausgeliehen, zurückgegeben, geprüft, defekt).
+
 ## 4. Protokoll aufräumen
 Das Änderungsprotokoll wächst ständig. Einstellungen → „Betrieb & Sicherung“ → „Protokoll aufräumen“: Einträge älter als 6–36 Monate werden **zuerst als Excel-Datei gespeichert** und erst nach Bestätigung gelöscht. Einträge unter 90 Tagen sind nie löschbar.
 
@@ -59,6 +62,7 @@ Das Änderungsprotokoll wächst ständig. Einstellungen → „Betrieb & Sicheru
 
 ## 7. Aufbau des Codes (Kurzfassung)
 - `src/lib/rules.js` – **alle** Regeln der Oberfläche (ausleihbar? überfällig? Konflikt? Verlängerung? Status?) als reine, getestete Funktionen. Maßgeblich bleibt die Datenbank.
+- `src/lib/stats.js` (Auswertungen), `src/lib/search.js` (Suche mit Tippfehler-Toleranz), `src/lib/undo.js` (Rückgängig-Frist), `src/lib/updates.js` (Hinweis auf neue Version über `/version.json`) – alle als reine Funktionen getestet.
 - `src/lib/catalogData.js` – Datenzugriff des Katalogs; `src/lib/types.js` – Typbeschreibungen (JSDoc, `npm run typecheck`).
 - `src/pages/*` – Seiten; `src/components/*` – Dialoge und wiederverwendbare Teile (`rentModals.js`, `itemCard.js`, `emptyState.js` …).
 - `e2e/` – Browser-Tests mit gefälschtem Backend (`npm run test:e2e`), inkl. automatischer Barrierefreiheitsprüfung.

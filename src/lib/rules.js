@@ -66,6 +66,15 @@ export function checkAvailability(bookings, start, end, now = new Date()) {
  * @param {{ days: number, overdue: boolean, manager: boolean }} p */
 export const extensionNeedsApproval = ({ days, overdue, manager }) => !manager && (days > SELF_EXTEND_DAYS || overdue);
 
+/** Notiz für die Rückgabe: Eigene Notiz plus automatischer Hinweis auf fehlendes Zubehör/Inhalt
+ * @param {string} userNote @param {string[]} accessories alle Teile @param {boolean[]} present je Teil: ist es zurückgekommen?
+ * @returns {{ note: string, missing: string[] }} */
+export function returnNote(userNote, accessories, present) {
+  const missing = accessories.filter((_, i) => present[i] === false);
+  const parts = [String(userNote ?? '').trim(), missing.length ? `Unvollständig – fehlt: ${missing.join(', ')}` : ''].filter(Boolean);
+  return { note: parts.join(' · '), missing };
+}
+
 /** Einheitlicher Status für Karten und Listen: Text, Symbol (nicht nur Farbe!) und Tonart
  * @param {CatalogItem} i @param {{ end_at: string }|null|undefined} rental @returns {StatusInfo} */
 export function itemStatus(i, rental) {

@@ -1,4 +1,5 @@
 import { makeDialog } from './a11y.js';
+import { undoable } from './undo.js';
 
 // Alle dynamischen Texte MÜSSEN durch esc() laufen (Schutz vor XSS).
 export const esc = (v) =>
@@ -23,6 +24,29 @@ export function toast(message, type = 'info') {
   document.body.appendChild(el);
   // Fehler bleiben länger stehen, damit man sie in Ruhe lesen kann
   setTimeout(() => el.remove(), type === 'error' ? 8000 : 3500);
+}
+
+// Hinweis mit „Rückgängig“-Knopf. onExpire wird gerufen, wenn die Zeit abläuft, ohne dass jemand zurückgenommen hat.
+export function toastUndo(message, { onUndo, onExpire = null, seconds = 8 } = {}) {
+  const el = document.createElement('div');
+  el.setAttribute('role', 'status');
+  el.className = 'fixed bottom-24 left-1/2 z-[100] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#0f172a] px-4 py-3 text-sm font-semibold text-white shadow-2xl md:bottom-6';
+  el.innerHTML = '<span class="min-w-0 flex-1" data-msg></span><button type="button" class="rounded-lg bg-white/15 px-3 py-1.5 font-bold hover:bg-white/25">Rückgängig</button>';
+  el.querySelector('[data-msg]').textContent = message;
+  document.body.appendChild(el);
+  let finished = false;
+  const t = setTimeout(() => { if (finished) return; finished = true; el.remove(); onExpire?.(); }, seconds * 1000);
+  el.querySelector('button').onclick = async () => { if (finished) return; finished = true; clearTimeout(t); el.remove(); await onUndo?.(); };
+  return { dismiss: () => { finished = true; clearTimeout(t); el.remove(); } };
+}
+
+/** Aktion mit Rückgängig-Frist: `run` läuft erst nach `seconds`, außer es wird zurückgenommen.
+ * onSettled('done'|'cancelled'|'failed', error) meldet das Ergebnis. */
+export function runUndoable(message, run, { seconds = 8, onSettled = () => {} } = {}) {
+  const u = undoable(run, { ms: seconds * 1000 });
+  toastUndo(message, { seconds, onUndo: () => u.cancel() });
+  u.settled.then((r) => { if (r.status === 'failed') toast(r.error?.message || 'Fehlgeschlagen', 'error'); onSettled(r.status, r.error); });
+  return u;
 }
 
 // Einfaches Modal. Gibt { el, close } zurück; Inhalt als HTML-String.

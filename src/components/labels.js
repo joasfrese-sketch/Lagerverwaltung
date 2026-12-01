@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import { supabase, unwrap } from '../lib/supabase.js';
 import { esc, toast } from '../lib/ui.js';
 
@@ -12,6 +11,7 @@ export async function printLabels(ids) {
     for (let i = 0; i < ids.length; i += 100) items = items.concat(unwrap(await supabase.from('items').select('id, name, room_id').in('id', ids.slice(i, i + 100))));
     items.sort((a, b) => a.name.localeCompare(b.name));
     const labels = [];
+    const QRCode = (await import('qrcode')).default;
     for (const it of items) labels.push({ ...it, qr: await QRCode.toDataURL(`ITEM:${it.id}`, { width: 200, margin: 0 }) });
     const pages = [];
     for (let i = 0; i < labels.length; i += 24) pages.push(labels.slice(i, i + 24));

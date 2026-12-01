@@ -7,31 +7,22 @@ import { state, isManager } from '../state.js';
 import { signOut } from '../auth.js';
 import { openScanner, routeScan } from './scanner.js';
 import { openGlobalSearch } from './globalSearch.js';
-import * as overview from '../pages/overview.js';
-import * as catalog from '../pages/catalog.js';
-import * as calendar from '../pages/calendar.js';
-import * as chat from '../pages/chat.js';
-import * as me from '../pages/me.js';
-import * as settings from '../pages/settings.js';
-import * as terminal from '../pages/terminal.js';
-import * as protocol from '../pages/protocol.js';
-import * as inventory from '../pages/inventory.js';
-import * as help from '../pages/help.js';
 import { mountOfflineBanner } from './offline.js';
 import { unreadSummary } from '../lib/unread.js';
 
 // main: erscheint in der unteren Leiste (Handy); der Rest liegt unter "Mehr"
 const ALL_ROUTES = {
-  uebersicht: { label: 'Übersicht', short: 'Start', icon: 'home', page: overview, main: true },
-  katalog: { label: 'Katalog', short: 'Katalog', icon: 'package', page: catalog, main: true },
-  kalender: { label: 'Kalender', short: 'Kalender', icon: 'calendar', page: calendar, main: true },
-  chat: { label: 'Chat & Mitteilungen', short: 'Chat', icon: 'chat', page: chat, main: true, badge: true },
-  ich: { label: 'Mein Bereich', short: 'Ich', icon: 'user', page: me, main: true },
-  terminal: { label: 'Lagerwart-Terminal', short: 'Lagerwart', icon: 'shield', page: terminal, managerOnly: true },
-  inventur: { label: 'Inventur', short: 'Inventur', icon: 'clipboard', page: inventory, managerOnly: true },
-  protokoll: { label: 'Protokoll', short: 'Protokoll', icon: 'file', page: protocol, managerOnly: true },
-  hilfe: { label: 'Hilfe', short: 'Hilfe', icon: 'help', page: help },
-  einstellungen: { label: 'Einstellungen', short: 'Einstellungen', icon: 'settings', page: settings },
+  uebersicht: { label: 'Übersicht', short: 'Start', icon: 'home', load: () => import('../pages/overview.js'), main: true },
+  katalog: { label: 'Katalog', short: 'Katalog', icon: 'package', load: () => import('../pages/catalog.js'), main: true },
+  kalender: { label: 'Kalender', short: 'Kalender', icon: 'calendar', load: () => import('../pages/calendar.js'), main: true },
+  chat: { label: 'Chat & Mitteilungen', short: 'Chat', icon: 'chat', load: () => import('../pages/chat.js'), main: true, badge: true },
+  ich: { label: 'Mein Bereich', short: 'Ich', icon: 'user', load: () => import('../pages/me.js'), main: true },
+  terminal: { label: 'Lagerwart-Terminal', short: 'Lagerwart', icon: 'shield', load: () => import('../pages/terminal.js'), managerOnly: true },
+  inventur: { label: 'Inventur', short: 'Inventur', icon: 'clipboard', load: () => import('../pages/inventory.js'), managerOnly: true },
+  protokoll: { label: 'Protokoll', short: 'Protokoll', icon: 'file', load: () => import('../pages/protocol.js'), managerOnly: true },
+  statistik: { label: 'Auswertung', short: 'Auswertung', icon: 'chart', load: () => import('../pages/stats.js'), managerOnly: true },
+  hilfe: { label: 'Hilfe', short: 'Hilfe', icon: 'help', load: () => import('../pages/help.js') },
+  einstellungen: { label: 'Einstellungen', short: 'Einstellungen', icon: 'settings', load: () => import('../pages/settings.js') },
 };
 
 let hashHandler = null;
@@ -107,8 +98,10 @@ export function renderShell(root) {
     const container = root.querySelector('#page');
     container.innerHTML = '';
     try {
-      await route.page.render(container);
-      unmount = route.page.unmount || null;
+      const page = await route.load();
+      if (seq !== navSeq) return; // inzwischen woanders hingegangen
+      await page.render(container);
+      unmount = page.unmount || null;
     } catch (e) {
       if (seq === navSeq) container.innerHTML = `<div class="card text-red-600">Seite konnte nicht geladen werden: ${esc(e.message)}</div>`;
     }

@@ -9,12 +9,14 @@ import { applyTheme, getTheme, setTheme } from './lib/theme.js';
 import { captureInstallPrompt } from './components/installHint.js';
 import { watchA11y } from './lib/a11y.js';
 import { installErrorReporting } from './lib/errorReport.js';
+import { watchForUpdates } from './lib/updates.js';
 import { maybeStartTour } from './components/tour.js';
 
 applyTheme();
 captureInstallPrompt();
 watchA11y();
 installErrorReporting();
+watchForUpdates();
 
 const root = document.getElementById('app');
 let booted = false;
