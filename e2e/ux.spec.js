@@ -80,3 +80,45 @@ test('Seitenmenü: keine sichtbare Scrollleiste, aber scrollbar', async ({ page,
   await page.locator('#sideNav').evaluate((n) => { n.scrollTop = n.scrollHeight; });
   expect(await page.locator('#sideNav').evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
 });
+
+test.describe('Schnelles Navigieren (Regression: „Cannot set properties of null“, Chat-Kanal doppelt)', () => {
+  const rapid = async (page, context) => {
+    await installFake(context);
+    // träge Programmdateien und Datenabfragen, damit sich Seitenaufbauten überlappen (wie im echten Netz)
+    await context.route('**/assets/*.js', async (route) => { await new Promise((r) => setTimeout(r, 250)); route.continue(); });
+    await context.route('http://fake.supabase.test/rest/**', async (route) => { await new Promise((r) => setTimeout(r, 400)); route.fallback(); });
+    const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/#/uebersicht');
+    await expect(page.getByText('Hallo, Ada')).toBeVisible();
+    // Klick, kurz warten (Programmdatei ist geladen, Daten sind unterwegs), schon die nächste Seite wählen
+    for (const r of ['kalender', 'chat', 'kalender', 'chat', 'terminal']) { await page.locator(`#sideNav a[data-route="${r}"]`).click(); await page.waitForTimeout(450); }
+    return errors;
+  };
+  test('am Ende steht die zuletzt gewählte Seite, ohne Fehlermeldung', async ({ page, context }) => {
+    const errors = await rapid(page, context);
+    await expect(page.getByRole('heading', { name: /Lagerwart-Terminal/ })).toBeVisible({ timeout: 8000 });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('div.fixed[role=alert]')).toHaveCount(0);
+    await expect(page.locator('#page')).not.toContainText('Seite konnte nicht geladen werden');
+    expect(errors).toEqual([]);
+  });
+  test('Chat direkt nach Terminal: kein doppelter Echtzeit-Kanal', async ({ page, context }) => {
+    await rapid(page, context);
+    await page.locator('#sideNav a[data-route="chat"]').click();
+    await expect(page.getByRole('heading', { name: 'Chat' }).first()).toBeVisible({ timeout: 8000 });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#page')).not.toContainText('Seite konnte nicht geladen werden');
+    await expect(page.locator('div.fixed[role=alert]')).toHaveCount(0);
+  });
+  test('Doppelter Start durch mehrere Anmelde-Ereignisse baut die Oberfläche nur einmal auf', async ({ page, context }) => {
+    await installFake(context);
+    let shells = 0;
+    await page.exposeFunction('__countShell', () => { shells++; });
+    await page.addInitScript(() => { new MutationObserver((m) => m.forEach((x) => x.addedNodes.forEach((n) => { if (n.id === 'skip') window.__countShell(); }))).observe(document, { childList: true, subtree: true }); });
+    await page.goto('/#/uebersicht');
+    await expect(page.getByText('Hallo, Ada')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(shells).toBe(1);
+  });
+});

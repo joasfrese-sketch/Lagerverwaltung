@@ -1,5 +1,5 @@
 import { displayName } from '../lib/format.js';
-import { supabase, unwrap } from '../lib/supabase.js';
+import { supabase, unwrap, freshChannel } from '../lib/supabase.js';
 import { esc, toast, openModal, busy } from '../lib/ui.js';
 import { state, GLOBAL_CHAT_ID, isManager } from '../state.js';
 import { timeAgo } from '../lib/format.js';
@@ -18,7 +18,7 @@ export async function render(el) {
     <div id="body"></div>`;
   el.querySelector('#tChats').onclick = () => { S.tab = 'chats'; draw(); };
   el.querySelector('#tNotif').onclick = () => { S.tab = 'notif'; draw(); };
-  S.channel = supabase.channel('chat-live')
+  S.channel = freshChannel('chat-live')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (p) => {
       if (S.tab === 'chats' && S.current === p.new.chat_id) { loadMessages(); markRead(S.current); }
       else if (S.tab === 'chats') loadList();

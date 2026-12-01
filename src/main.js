@@ -21,14 +21,17 @@ watchForUpdates();
 const root = document.getElementById('app');
 let booted = false;
 let mfaShowing = false;
+let bootingFor = null; // Nutzer-ID, für die gerade gestartet wird (verhindert doppelten Start)
 
 async function boot(session) {
-  if (!session) { booted = false; renderAuth(root); return; }
-  if (booted && state.user?.id === session.user.id) return;
+  if (!session) { booted = false; bootingFor = null; renderAuth(root); return; }
+  // Mehrere Anmelde-Ereignisse treffen fast gleichzeitig ein: nur das erste startet die App
+  if (bootingFor === session.user.id) return;
   if (mfaShowing) return;
+  bootingFor = session.user.id;
   if (await mfaRequired()) {
     mfaShowing = true;
-    showMfaPrompt(root, async () => { mfaShowing = false; const { data } = await supabase.auth.getSession(); booted = false; boot(data.session); });
+    showMfaPrompt(root, async () => { mfaShowing = false; bootingFor = null; const { data } = await supabase.auth.getSession(); booted = false; boot(data.session); });
     return;
   }
   booted = true;
@@ -45,7 +48,7 @@ async function boot(session) {
         else maybeStartTour(prefs);
       });
   } catch (e) {
-    booted = false;
+    booted = false; bootingFor = null;
     root.innerHTML = `<div class="p-8 text-center text-red-600">Profil konnte nicht geladen werden: ${String(e.message).replace(/</g, '&lt;')}<br><button class="mt-4 rounded-xl bg-slate-800 px-4 py-2 text-white" onclick="location.reload()">Neu laden</button></div>`;
   }
 }

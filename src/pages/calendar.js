@@ -85,6 +85,7 @@ async function load(el, cal) {
     cal.events = unwrap(await q.order('start_at').limit(2000));
   } catch (e) { toast(e.message, 'error'); cal.events = []; }
   const grid = el.querySelector('#grid');
+  if (!grid) return; // Seite wurde inzwischen verlassen
   if (cal.view === 'week') drawWeek(grid, cal, from);
   else if (cal.view === 'list') drawList(grid, cal);
   else drawMonth(grid, cal, from);

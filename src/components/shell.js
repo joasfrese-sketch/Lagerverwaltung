@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase.js';
+import { supabase, freshChannel } from '../lib/supabase.js';
 import { esc, openModal } from '../lib/ui.js';
 import { icon } from '../lib/icons.js';
 import { logoMark } from '../lib/logo.js';
@@ -26,7 +26,7 @@ const ALL_ROUTES = {
 };
 
 let hashHandler = null;
-let unmount = null;
+let current = null; // aktuell angezeigte Seite (Modul)
 
 export function renderShell(root) {
   const routes = Object.entries(ALL_ROUTES).filter(([, r]) => !r.managerOnly || isManager());
@@ -84,7 +84,8 @@ export function renderShell(root) {
   let navSeq = 0;
   const go = async () => {
     const seq = ++navSeq; // spätere Navigation gewinnt: Fehler einer verlassenen Seite nicht mehr anzeigen
-    if (unmount) { try { unmount(); } catch { /* ignore */ } unmount = null; }
+    if (current?.unmount) { try { current.unmount(); } catch { /* ignore */ } }
+    current = null;
     const key = (location.hash.replace('#/', '') || 'uebersicht').split('?')[0];
     const entry = routes.find(([k]) => k === key) || routes[0];
     const [activeKey, route] = entry;
@@ -95,13 +96,17 @@ export function renderShell(root) {
       if (side) { a.classList.toggle('bg-[#1e293b]', active); a.classList.toggle('text-white', active); }
       else { a.classList.toggle('text-brand-700', active); a.classList.toggle('text-slate-500', !active); }
     });
-    const container = root.querySelector('#page');
-    container.innerHTML = '';
+    // Eigener Container je Aufruf: Eine überholte, noch laufende Seite schreibt nur noch in ihren abgekoppelten
+    // Container und kann die aktuelle Seite nicht mehr beschädigen („Cannot set properties of null“)
+    const holder = root.querySelector('#page');
+    const container = document.createElement('div');
+    holder.replaceChildren(container);
     try {
       const page = await route.load();
       if (seq !== navSeq) return; // inzwischen woanders hingegangen
+      current = page; // schon VOR dem Aufbau merken, damit eine schnelle nächste Navigation sie abbauen kann
       await page.render(container);
-      unmount = page.unmount || null;
+      if (seq !== navSeq && current !== page) { try { page.unmount?.(); } catch { /* ignore */ } }
     } catch (e) {
       if (seq === navSeq) container.innerHTML = `<div class="card text-red-600">Seite konnte nicht geladen werden: ${esc(e.message)}</div>`;
     }
@@ -127,7 +132,7 @@ async function watchNotifications(root) {
   };
   refresh();
   window.addEventListener('notifications-changed', refresh);
-  supabase.channel('notif-badge')
+  freshChannel('notif-badge')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${state.user.id}` }, refresh)
     .subscribe();
 }
